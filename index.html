@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CBT X-RAY SIMULATION</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Animasi pergerakan tas dari kanan ke kiri */
+        @keyframes moveBag {
+            0% { transform: translateX(100%); opacity: 1; }
+            98% { opacity: 1; }
+            100% { transform: translateX(-120vw); opacity: 0; }
+        }
+
+        /* Tampilan layar X-Ray */
+        .xray-screen {
+            background: #ffffff;
+            height: 450px;
+            position: relative;
+            overflow: hidden;
+            border: 10px solid #334155;
+            box-shadow: inset 0 0 50px rgba(0,0,0,0.1);
+        }
+
+        /* Tampilan sabuk konveyor */
+        .conveyor-belt {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            height: 25px;
+            background: repeating-linear-gradient(90deg, #0f172a, #0f172a 30px, #1e293b 30px, #1e293b 60px);
+            border-top: 2px solid #475569;
+        }
+
+        /* Kontainer objek yang bergerak */
+        .scrolling-bag {
+            position: absolute;
+            bottom: 45px;
+            right: 0; 
+            width: 700px;
+            height: 300px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            animation: moveBag 20s linear forwards;
+            will-change: transform;
+        }
+
+        /* Gaya gambar objek X-Ray */
+        .scrolling-bag img {
+            max-width: 90%;
+            max-height: 90%;
+            filter: drop-shadow(0 0 10px rgba(0, 0, 0, 0.2));
+            object-fit: contain;
+        }
+
+        /* Panel transparan blur (Glassmorphism) */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+        }
+
+        /* Gaya tombol utama */
+        .btn-main {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .btn-main:hover {
+            transform: scale(1.02);
+            filter: brightness(1.15);
+        }
+
+        /* Tag indikator waktu */
+        .sensor-tag {
+            background: rgba(225, 29, 72, 0.9);
+            color: white;
+            padding: 4px 12px;
+            border-radius: 9999px;
+            font-size: 10px;
+            font-weight: 900;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-white min-h-screen font-sans overflow-x-hidden">
+
+    <script>
+        /**
+         * KONFIGURASI DATABASE GAMBAR
+         * Menggunakan format thumbnail Google Drive untuk stabilitas pemuatan gambar.
+         */
+        const rawDatabase = [
+            { img: "1fZAniqm0J4byVrMBZviWx5O2D5Wl0KBS", type: "aman" },
+            { img: "1lBBbDHS0VQqsv2pi-A3pLHeJj9lWGtGk", type: "berbahaya" },
+            { img: "1HRYNSurWef9cjatKQAjWjfrbWf7twkS2", type: "mencurigakan" },
+            { img: "1PeqydbZFpzkcTLnZj_lNug463RBpNP3J", type: "aman" },
+            { img: "15fW6eT68KgBeNlggn_X-PMPW3icj6bAl", type: "berbahaya" },
+            { img: "1psMSP6xa1hRxdqzyBKc5-IFAf-qEUPvd", type: "mencurigakan" },
+            { img: "1UcXDOVlzkO7Yhvg4Namum_W-RzIo5OYK", type: "aman" },
+            { img: "1blYM17rA5XXpnIqkv6t0ZVtbpdfqddAp", type: "aman" },
+            { img: "1WiRq31Fdp7gb1rHmH7-D2Ah1vN1m9tAL", type: "berbahaya" },
+            { img: "1wCH7syb9ddfv8XWsAL2-9sVmcDFOJivn", type: "mencurigakan" },
+            { img: "166mHLam_JfJaz6mnuPo1LcS9iAJGoazT", type: "aman" },
+            { img: "1IELS5_75iXHfDDKoGv2ETM6j8h7gU6fB", type: "berbahaya" },
+            { img: "1Eg_IJEVfm5VgxAkrI-jsBkn_1Z-pwD3N", type: "mencurigakan" },
+            { img: "1jI9UryMGqroNLNhi_yMjdoUkfkEmtk6d", type: "aman" },
+            { img: "1TbawwuQoT44QCuYFGhJUCgk9w2j75QJH", type: "aman" },
+            { img: "1dqtbulgq0P43PtV66VpHZ5G74lJKyFAT", type: "berbahaya" },
+            { img: "1uQGsMyL7ByAKPxDzf7sUQJctROS0U3n8", type: "mencurigakan" },
+            { img: "11_H3Bqpi0Z4WuQekTS56CjOaxlXsJsmz", type: "berbahaya" }
+        ];
+
+        // Konfigurasi API Google Apps Script
+        const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwU5mKyUZZjXCczvxCxSJYl4Jy1xD71WbU0oNuZuuwi9gXeZUGXv32yCMfBdnFWEkm0Ag/exec";
+
+        let activeExamDatabase = [];
+        let limitSoalInput = 10;
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let userData = { name: '', examId: '', startTime: '', endTime: '' };
+        let timerInterval;
+        let timeLeft = 20;
+
+        // Fungsi bantu untuk mengacak urutan soal
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        // Fungsi URL Gambar: Menggunakan format Thumbnail agar tidak terblokir CORS
+        function getImageUrl(id) {
+            if (!id) return "https://placehold.co/400x300/1e293b/ffffff?text=IMG+ERROR";
+            return `https://drive.google.com/thumbnail?id=${id}&sz=w1000`;
+        }
+
+        // Fungsi navigasi antar layar
+        function showSection(id) {
+            document.querySelectorAll('body > div').forEach(div => div.classList.add('hidden'));
+            document.getElementById(id).classList.remove('hidden');
+        }
+    </script>
+
+    <!-- 1. LAYAR LOGIN & KONFIGURASI -->
+    <div id="login-participant" class="flex items-center justify-center min-h-screen p-4">
+        <div class="max-w-md w-full glass-panel p-10 rounded-[2.5rem] shadow-2xl border-t-4 border-emerald-500">
+            <div class="text-center mb-8">
+                <h1 class="text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-300 uppercase italic tracking-tighter">CBT X-RAY</h1>
+                <p class="text-slate-500 mt-2 font-bold tracking-[0.2em] uppercase text-[10px]">Konfigurasi Ujian Dinamis</p>
+            </div>
+            <div class="space-y-4">
+                <div class="space-y-1">
+                    <label class="text-[10px] uppercase font-bold text-slate-500 ml-2">Nama Lengkap</label>
+                    <input type="text" id="username" class="w-full p-4 rounded-2xl bg-slate-900 border border-slate-700 outline-none text-sm font-bold uppercase focus:border-emerald-500 transition-colors text-white" placeholder="Masukkan Nama">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label class="text-[10px] uppercase font-bold text-slate-500 ml-2">Nomor Ujian</label>
+                        <input type="text" id="examNumber" class="w-full p-4 rounded-2xl bg-slate-900 border border-slate-700 outline-none text-sm font-mono uppercase focus:border-emerald-500 transition-colors text-white" placeholder="001">
+                    </div>
+                    <div class="space-y-1">
+                        <label class="text-[10px] uppercase font-bold text-slate-500 ml-2">Jumlah Soal</label>
+                        <input type="number" id="questionLimit" min="1" max="18" value="10" class="w-full p-4 rounded-2xl bg-slate-900 border border-slate-700 outline-none text-sm font-bold focus:border-emerald-500 transition-colors text-white">
+                    </div>
+                </div>
+                <button onclick="toInstruction()" class="w-full bg-emerald-600 hover:bg-emerald-500 p-4 mt-2 rounded-2xl font-black text-lg transition shadow-lg shadow-emerald-900/20 uppercase italic text-white">Lanjut</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. LAYAR INSTRUKSI -->
+    <div id="instruction-screen" class="hidden flex items-center justify-center min-h-screen p-4">
+        <div class="max-w-2xl w-full glass-panel p-10 rounded-[3rem] border-t-8 border-emerald-600 text-center">
+            <h2 class="text-3xl font-black mb-6 uppercase tracking-tighter italic">Instruksi Ujian</h2>
+            <div class="space-y-4 text-slate-300 mb-8 leading-relaxed text-sm">
+                <p>Ujian ini menampilkan <span class="text-emerald-400 font-black text-xl" id="instr-limit-text">...</span> soal pilihan acak.</p>
+                <p>Waktu pengerjaan tiap soal adalah <span class="text-white font-bold">20 detik</span>.</p>
+                <p>Silakan pilih kategori yang tepat sebelum objek keluar dari layar scan.</p>
+            </div>
+            <button onclick="prepareAndStart()" class="w-full bg-emerald-600 p-5 rounded-2xl font-black text-xl transition uppercase italic text-white shadow-xl shadow-emerald-900/40">Mulai Sekarang</button>
+        </div>
+    </div>
+
+    <!-- 3. LAYAR UJIAN (EXAM) -->
+    <div id="exam-screen" class="hidden container mx-auto p-4 lg:p-10 max-w-6xl">
+        <header class="flex justify-between items-center mb-6 glass-panel p-5 rounded-2xl border-l-8 border-emerald-500">
+            <div id="display-name" class="text-xl font-black uppercase italic tracking-tighter text-white"></div>
+            <div class="bg-slate-900 px-4 py-1 rounded-lg border border-slate-800">
+                <span class="text-xl font-black text-emerald-400 italic" id="question-counter">0 / 0</span>
+            </div>
+        </header>
+
+        <div class="xray-screen rounded-[2.5rem] relative mb-6">
+            <div class="absolute top-6 right-6 z-10 sensor-tag shadow-lg">
+                SISA WAKTU: <span id="countdown-text">20s</span>
+            </div>
+            <div id="bag-container" class="scrolling-bag">
+                <img id="current-image" src="" alt="X-Ray Scan" loading="eager">
+            </div>
+            <div class="conveyor-belt"></div>
+        </div>
+
+        <div class="w-full bg-slate-900 h-3 rounded-full overflow-hidden mb-10">
+            <div id="timer-bar" class="bg-gradient-to-r from-emerald-500 to-cyan-400 h-full transition-all duration-1000 ease-linear" style="width: 100%"></div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+            <button onclick="submitAnswer('aman')" class="btn-main bg-emerald-700 p-8 rounded-3xl shadow-xl border-b-[10px] border-emerald-900 flex flex-col items-center hover:bg-emerald-600">
+                <span class="text-5xl mb-3">🛡️</span><span class="font-black text-xl uppercase italic text-white">Aman</span>
+            </button>
+            <button onclick="submitAnswer('mencurigakan')" class="btn-main bg-amber-600 p-8 rounded-3xl shadow-xl border-b-[10px] border-amber-800 flex flex-col items-center hover:bg-amber-500">
+                <span class="text-5xl mb-3">🔍</span><span class="font-black text-xl uppercase italic text-white">Curiga</span>
+            </button>
+            <button onclick="submitAnswer('berbahaya')" class="btn-main bg-rose-700 p-8 rounded-3xl shadow-xl border-b-[10px] border-rose-900 flex flex-col items-center hover:bg-rose-600">
+                <span class="text-5xl mb-3">☢️</span><span class="font-black text-xl uppercase italic text-white">Bahaya</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- 4. LAYAR HASIL (RESULT) -->
+    <div id="result-screen" class="hidden flex items-center justify-center min-h-screen p-4">
+        <div class="max-w-xl w-full glass-panel p-10 rounded-[4rem] border-t-8 border-emerald-600 shadow-2xl">
+            <div class="text-center mb-6">
+                <h1 class="text-3xl font-black uppercase italic tracking-tighter text-emerald-400">Hasil Ujian</h1>
+                <p id="save-status" class="text-[10px] font-bold text-amber-500 mt-1 uppercase tracking-widest">Siap Simpan</p>
+            </div>
+            <div class="grid grid-cols-2 gap-4 mb-8">
+                <div class="bg-slate-900/50 p-4 rounded-2xl border border-slate-800">
+                    <p class="text-[10px] uppercase font-bold text-slate-500 mb-1">Nama</p>
+                    <p id="res-name" class="font-black text-white uppercase truncate text-sm">---</p>
+                </div>
+                <div class="bg-slate-900/50 p-4 rounded-2xl border border-slate-800">
+                    <p class="text-[10px] uppercase font-bold text-slate-500 mb-1">ID</p>
+                    <p id="res-id" class="font-mono font-bold text-white text-sm">---</p>
+                </div>
+                <div class="bg-slate-900/50 p-4 rounded-2xl border border-slate-800">
+                    <p class="text-[10px] uppercase font-bold text-slate-500 mb-1">Skor Benar</p>
+                    <p id="res-raw-score" class="font-black text-white text-sm">0 / 0</p>
+                </div>
+                <div class="bg-slate-900/50 p-4 rounded-2xl border border-slate-800">
+                    <p class="text-[10px] uppercase font-bold text-slate-500 mb-1">Status</p>
+                    <p id="res-status-text" class="font-black text-sm uppercase">---</p>
+                </div>
+            </div>
+            <div class="text-center bg-slate-950 py-8 rounded-[3rem] border-2 border-emerald-500/30 mb-8">
+                <p class="text-[10px] uppercase font-black text-emerald-500 tracking-[0.3em] mb-2">Nilai Akhir</p>
+                <div class="text-7xl font-black text-white italic" id="final-score">0%</div>
+            </div>
+            <button onclick="location.reload()" class="w-full bg-slate-800 p-5 rounded-2xl font-black uppercase italic transition hover:bg-slate-700 text-white">Tutup</button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * LOGIKA APLIKASI
+         */
+        function toInstruction() {
+            userData.name = document.getElementById('username').value.trim();
+            userData.examId = document.getElementById('examNumber').value.trim();
+            let inputVal = parseInt(document.getElementById('questionLimit').value);
+            
+            if(!userData.name || !userData.examId) return alert("Mohon lengkapi data!");
+            
+            limitSoalInput = (isNaN(inputVal) || inputVal < 1) ? 10 : Math.min(inputVal, rawDatabase.length);
+            document.getElementById('instr-limit-text').innerText = limitSoalInput;
+            showSection('instruction-screen');
+        }
+
+        function prepareAndStart() {
+            let shuffled = shuffleArray([...rawDatabase]);
+            activeExamDatabase = shuffled.slice(0, limitSoalInput);
+            
+            userData.startTime = new Date().toLocaleTimeString('id-ID');
+            showSection('exam-screen');
+            document.getElementById('display-name').innerText = userData.name;
+            loadQuestion();
+        }
+
+        function loadQuestion() {
+            if(currentQuestionIndex >= activeExamDatabase.length) return finishExam();
+            
+            const q = activeExamDatabase[currentQuestionIndex];
+            const bag = document.getElementById('bag-container');
+            const img = document.getElementById('current-image');
+            
+            img.src = getImageUrl(q.img);
+            
+            // Reset animasi tas agar mulai dari kanan lagi
+            bag.style.animation = 'none'; 
+            void bag.offsetWidth; 
+            bag.style.animation = 'moveBag 20s linear forwards';
+            
+            document.getElementById('question-counter').innerText = `${currentQuestionIndex + 1} / ${activeExamDatabase.length}`;
+            startTimer();
+        }
+
+        function startTimer() {
+            clearInterval(timerInterval);
+            timeLeft = 20;
+            updateTimerUI();
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                updateTimerUI();
+                if(timeLeft <= 0) submitAnswer('timeout');
+            }, 1000);
+        }
+
+        function updateTimerUI() {
+            document.getElementById('timer-bar').style.width = (timeLeft/20*100) + '%';
+            document.getElementById('countdown-text').innerText = timeLeft + 's';
+        }
+
+        function submitAnswer(ans) {
+            if(currentQuestionIndex >= activeExamDatabase.length) return;
+            
+            const correct = activeExamDatabase[currentQuestionIndex].type;
+            if(ans.toLowerCase() === correct) score++;
+            
+            currentQuestionIndex++;
+            loadQuestion();
+        }
+
+        async function finishExam() {
+            clearInterval(timerInterval);
+            userData.endTime = new Date().toLocaleTimeString('id-ID');
+            showSection('result-screen');
+            
+            const totalSoal = activeExamDatabase.length;
+            const finalScorePercent = Math.round((score / totalSoal) * 100);
+            const isPass = finalScorePercent >= 80;
+            const statusLabel = isPass ? "LULUS" : "BELUM LULUS";
+
+            document.getElementById('res-name').innerText = userData.name;
+            document.getElementById('res-id').innerText = userData.examId;
+            document.getElementById('res-raw-score').innerText = `${score} / ${totalSoal}`;
+            document.getElementById('final-score').innerText = finalScorePercent + '%';
+            
+            const statusEl = document.getElementById('res-status-text');
+            statusEl.innerText = statusLabel;
+            statusEl.className = `font-black text-sm uppercase ${isPass ? 'text-emerald-400' : 'text-rose-500'}`;
+            
+            // Kirim data ke Google Sheets
+            try {
+                if (SCRIPT_URL) {
+                    document.getElementById('save-status').innerText = "Sedang Menyimpan...";
+                    await fetch(SCRIPT_URL, {
+                        method: 'POST',
+                        mode: 'no-cors',
+                        cache: 'no-cache',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            examId: userData.examId,
+                            name: userData.name,
+                            startTime: userData.startTime,
+                            endTime: userData.endTime,
+                            score: finalScorePercent,
+                            status: statusLabel
+                        })
+                    });
+                    document.getElementById('save-status').innerText = "Berhasil Tersimpan";
+                    document.getElementById('save-status').className = "text-[10px] font-bold text-emerald-400 mt-1 uppercase";
+                }
+            } catch (e) {
+                document.getElementById('save-status').innerText = "Gagal Simpan Otomatis";
+            }
+        }
+    </script>
+</body>
+</html>
